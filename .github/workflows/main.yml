@@ -80,15 +80,13 @@ jobs:
             ${{ secrets.HOMEBREW_DEPLOY_KEY }}
             ${{ secrets.WWW_DEPLOY_KEY }}
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Setup node
-        uses: actions/setup-node@v3
-        with:
-          node-version-file: '.nvmrc'
+        uses: actions/setup-node@v4
       - name: Setup go
-        uses: actions/setup-go@v3
+        uses: actions/setup-go@v5
         with:
           go-version-file: 'interfacer/go.mod'
       - run: npm ci
