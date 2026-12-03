@@ -71,7 +71,11 @@ function github_actions_output_version_status() {
 	if _is_new_version; then
 		status="true"
 	fi
-	echo "::set-output name=is_new_version::$status"
+	if [ -n "${GITHUB_OUTPUT:-}" ]; then
+		echo "is_new_version=$status" >>"$GITHUB_OUTPUT"
+	else
+		echo "is_new_version=$status"
+	fi
 }
 
 function webext_build_release() {
@@ -80,30 +84,50 @@ function webext_build_release() {
 	popd || _panic
 }
 
+function _clone_commit_and_push() {
+	local remote=$1
+	local repo_dir=$2
+	local source_file=$3
+	local dest_file=$4
+	local commit_message=$5
+	local tmp_dir && tmp_dir=$(mktemp -d)
+
+	pushd "$tmp_dir" || _panic
+	git clone "$remote" "$repo_dir"
+	cd "$repo_dir" || _panic
+	cp -f "$source_file" "$dest_file"
+	git add "$dest_file"
+	if ! git diff --cached --quiet; then
+		git commit -m "$commit_message"
+		git push "$remote"
+	fi
+	popd || _panic
+	rm -rf "$tmp_dir"
+}
+
 function update_browsh_website_with_new_version() {
 	_export_versions
-	local remote="git@github.com:browsh-org/www.brow.sh.git"
-	pushd /tmp || _panic
-	git clone "$remote"
-	cd www.brow.sh || _panic
-	echo "latest_version: $BROWSH_VERSION" >_data/browsh.yml
-	git add _data/browsh.yml
-	git commit -m "Github Actions: updated Browsh version to $BROWSH_VERSION"
-	git push "$remote"
-	popd || _panic
+	local tmp_file && tmp_file=$(mktemp)
+	echo "latest_version: $BROWSH_VERSION" >"$tmp_file"
+	_clone_commit_and_push \
+		"git@github.com:browsh-org/www.brow.sh.git" \
+		"www.brow.sh" \
+		"$tmp_file" \
+		"_data/browsh.yml" \
+		"Github Actions: updated Browsh version to $BROWSH_VERSION"
+	rm -f "$tmp_file"
 }
 
 function update_homebrew_tap_with_new_version() {
 	_export_versions
-	local remote="git@github.com:browsh-org/homebrew-browsh.git"
-	pushd /tmp || _panic
-	git clone "$remote"
-	cd homebrew-browsh || _panic
-	cp -f "$PROJECT_ROOT"/interfacer/dist/browsh.rb browsh.rb
-	git add browsh.rb
-	git commit -m "Github Actions: updated to $BROWSH_VERSION"
-	git push "$remote"
-	popd || _panic
+	local formula_path="$PROJECT_ROOT/interfacer/dist/browsh.rb"
+	[ ! -f "$formula_path" ] && _panic "Homebrew formula not found: $formula_path"
+	_clone_commit_and_push \
+		"git@github.com:browsh-org/homebrew-browsh.git" \
+		"homebrew-browsh" \
+		"$formula_path" \
+		"browsh.rb" \
+		"Github Actions: updated to $BROWSH_VERSION"
 }
 
 function goreleaser_local_only() {
