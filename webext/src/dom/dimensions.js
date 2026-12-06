@@ -12,7 +12,7 @@ export default class extends utils.mixins(CommonMixin) {
     this._measuring_box_id = "browsh_em_measuring_box";
 
     // This used to be dynamically calculated at _calculateCharacterDimensions()
-    // But it proved to be bugy, I think because of a race condition on lightweight sites
+    // But it proved to be buggy, I think because of a race condition on lightweight sites
     // where the webextension's CSS wouldn't get applied in time.
     this._pre_calculated_char = !TEST
       ? {
@@ -244,7 +244,7 @@ export default class extends utils.mixins(CommonMixin) {
   // benefit of being able to display native fonts (possibly even retina-like high DPI
   // fonts). So Browsh's enforced CSS rules reorient the browser page to render all text
   // at the same monospaced sized - in this sense, theoretically, the TTY and the browser
-  // should essentially be facsimilies of each other. However of course the TTY is limited
+  // should essentially be facsimiles of each other. However of course the TTY is limited
   // by its cell size in how it renders "pixels", namely pseudo pixels using the UTF8
   // block trick.
   //
