@@ -112,7 +112,10 @@ export default (MixinBase) =>
       const is_straddled_dot = RegExp(/^[^\s]+\.[^\s]+/);
       // More comprehensive URL pattern
       const is_url = RegExp(/\/\/\w+(\.\w+)*(:[0-9]+)?\/?(\/[.\w]*)*$/);
-      if (is_straddled_dot.test(input) || is_url.test(input)) {
+      const has_scheme = RegExp(/^([a-z][a-z0-9+.-]*:\/\/|about:)\S+$/i);
+      if (has_scheme.test(input)) {
+        url = input;
+      } else if (is_straddled_dot.test(input) || is_url.test(input)) {
         url = input;
         if (!url.startsWith("http")) {
           url = "http://" + url;
