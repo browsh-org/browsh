@@ -113,8 +113,12 @@ export default (MixinBase) =>
       // More comprehensive URL pattern
       const is_url = RegExp(/\/\/\w+(\.\w+)*(:[0-9]+)?\/?(\/[.\w]*)*$/);
       const has_scheme = RegExp(/^([a-z][a-z0-9+.-]*:\/\/|about:)\S+$/i);
+      const has_local_host_and_port =
+        /^(?=[a-z0-9-]*[a-z])[a-z0-9](?:[a-z0-9-]*[a-z0-9])?:[0-9]+(?:[/?#]\S*)?$/i;
       if (has_scheme.test(input)) {
         url = input;
+      } else if (has_local_host_and_port.test(input)) {
+        url = "http://" + input;
       } else if (is_straddled_dot.test(input) || is_url.test(input)) {
         url = input;
         if (!url.startsWith("http")) {
