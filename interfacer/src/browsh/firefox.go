@@ -81,7 +81,7 @@ func startHeadlessFirefox() {
 		args = append(args, "--profile", profilePath)
 	}
 	firefoxProcess := exec.Command(firefoxPath, args...)
-	defer firefoxProcess.Process.Kill()
+	dieWithBrowsh(firefoxProcess)
 	stdout, err := firefoxProcess.StdoutPipe()
 	if err != nil {
 		Shutdown(err)
@@ -89,10 +89,15 @@ func startHeadlessFirefox() {
 	if err := firefoxProcess.Start(); err != nil {
 		Shutdown(err)
 	}
+	instance := trackFirefox(firefoxProcess)
 	in := bufio.NewScanner(stdout)
 	for in.Scan() {
 		slog.Info("FF-CONSOLE", "stdout", in.Text())
 	}
+	firefoxProcess.Wait()
+	close(instance.exited)
+	// Does nothing when we're already shutting down
+	Shutdown(errors.New("Firefox has unexpectedly closed"))
 }
 
 func checkIfFirefoxIsAlreadyRunning() {

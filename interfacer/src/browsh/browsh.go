@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	// TCell seems to be one of the best projects in any language for handling terminal
 	// standards across the major OSs.
@@ -68,8 +69,15 @@ func Initialise() {
 	loadConfig()
 }
 
+var isShuttingDown atomic.Bool
+
 // Shutdown tries its best to cleanly shutdown browsh and the associated browser
 func Shutdown(err error) {
+	// Shutting down causes other errors, such as Firefox disappearing. So only the first one
+	// counts, the others just wait for the process to exit.
+	if !isShuttingDown.CompareAndSwap(false, true) {
+		select {}
+	}
 	msg := "shutting down"
 	var e *errors.Error
 	if errors.As(err, &e) {
@@ -80,8 +88,10 @@ func Shutdown(err error) {
 	if screen != nil {
 		screen.Fini()
 	}
+	isQuitting := errors.Is(err, errNormalExit)
+	stopFirefox(isQuitting)
 	exitCode := 0
-	if !errors.Is(err, errNormalExit) {
+	if !isQuitting {
 		exitCode = 1
 	}
 	os.Exit(exitCode)
