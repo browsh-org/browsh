@@ -97,9 +97,11 @@ func checkIfFirefoxIsAlreadyRunning() {
 		return
 	}
 	processes := Shell("ps aux")
-	r, _ := regexp.Compile("firefox.*--headless")
-	if r.MatchString(processes) {
-		Shutdown(errors.New("A headless Firefox is already running"))
+	// Only match the process itself, not for instance an editor or a shell that mentions it
+	r := regexp.MustCompile(`(?m)^\S+\s+(\d+)(?:\s+\S+){8}\s+\S*firefox\S*\s.*--headless`)
+	if match := r.FindStringSubmatch(processes); match != nil {
+		Shutdown(errors.New("A headless Firefox is already running, possibly for another " +
+			"Browsh. If not, then stop it with: kill " + match[1]))
 	}
 }
 
