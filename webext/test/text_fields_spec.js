@@ -17,6 +17,16 @@ describe("Text fields", () => {
         false
       );
     });
+
+    it("is true only for textareas used as a search box", () => {
+      expect(submitsOnEnter(field("TEXTAREA", { role: "combobox" }))).to.equal(
+        true
+      );
+      expect(
+        submitsOnEnter(field("TEXTAREA", { enterkeyhint: "search" }))
+      ).to.equal(true);
+      expect(submitsOnEnter(field("TEXTAREA", { rows: "1" }))).to.equal(false);
+    });
   });
 
   describe("setText()", () => {
