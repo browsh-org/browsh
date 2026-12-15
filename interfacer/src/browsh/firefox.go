@@ -75,6 +75,9 @@ func startHeadlessFirefox() {
 	} else {
 		profilePath := getFirefoxProfilePath()
 		slog.Info("Using default profile", "path", profilePath)
+		if err := disableSafeModePrompt(profilePath); err != nil {
+			slog.Error("Couldn't disable Firefox's safe mode prompt", "error", err)
+		}
 		args = append(args, "--profile", profilePath)
 	}
 	firefoxProcess := exec.Command(firefoxPath, args...)
