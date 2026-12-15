@@ -171,9 +171,10 @@ func TTYStart(injectedScreen tcell.Screen) {
 		"Starting Browsh v"+browshVersion+", the modern text-based web browser.",
 		tcell.StyleDefault,
 	)
+	// Before starting Firefox, so that it's possible to quit if that takes too long
+	go readStdin()
 	StartFirefox()
 	slog.Info("Starting Browsh CLI client")
-	go readStdin()
 	startWebSocketServer()
 }
 

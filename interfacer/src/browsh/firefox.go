@@ -334,6 +334,9 @@ func setupFirefox() {
 func StartFirefox() {
 	if !viper.GetBool("firefox.use-existing") {
 		writeString(0, 16, "Waiting for Firefox to connect...", tcell.StyleDefault)
+		if screen != nil {
+			screen.Show()
+		}
 		if IsTesting {
 			writeString(0, 17, "TEST MODE", tcell.StyleDefault)
 			go startWERFirefox()
@@ -348,5 +351,8 @@ func StartFirefox() {
 }
 
 func quitFirefox() {
+	if marionette == nil {
+		return
+	}
 	sendFirefoxCommand("Marionette:Quit", map[string]interface{}{})
 }
