@@ -11,3 +11,5 @@ func currentConsole() int {
 func consoleCapabilities() (int, glyphSet) {
 	return 8, asciiGlyphs
 }
+
+func (s *basicScreen) readConsoleMouse() {}

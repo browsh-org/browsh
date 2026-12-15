@@ -5,6 +5,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/gdamore/tcell"
 	"github.com/gdamore/tcell/terminfo"
@@ -18,12 +19,20 @@ var basicTermRegex = regexp.MustCompile(`^vt\d|-16color$`)
 // basicScreen is a screen for terminals with 16 colours: the Linux console and terminals
 // that present themselves as a DEC VT. Left to themselves such terminals either ignore true
 // colours or approximate them very badly.
+//
+// It also draws a mouse pointer, as nothing else does that on the Linux console once an
+// application handles the mouse.
 type basicScreen struct {
 	tcell.Screen
 	palette *palette
 	glyphs  glyphSet
 	// The virtual console we're running on, 0 if we're not on one
 	console int
+
+	mutex              sync.Mutex
+	isPointerVisible   bool
+	pointerX, pointerY int
+	startMouse         sync.Once
 }
 
 // Returns nil for terminals that should just use true colours
@@ -112,6 +121,13 @@ func vtTerminfo() (*terminfo.Terminfo, error) {
 	return ti, nil
 }
 
+func (s *basicScreen) EnableMouse() {
+	s.Screen.EnableMouse()
+	if s.console > 0 {
+		s.startMouse.Do(func() { go s.readConsoleMouse() })
+	}
+}
+
 func (s *basicScreen) SetCell(x, y int, style tcell.Style, ch ...rune) {
 	if len(ch) > 0 {
 		s.SetContent(x, y, ch[0], ch[1:], style)
@@ -134,6 +150,8 @@ func (s *basicScreen) SetContent(x, y int, mainc rune, combc []rune, style tcell
 		mainc = s.glyphs.replace(mainc)
 		fg, bg = s.palette.text(fg, bg)
 	}
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
 	s.Screen.SetContent(x, y, mainc, combc, style.Foreground(fg).Background(bg))
 }
 
@@ -146,4 +164,54 @@ func (s *basicScreen) blank(fg, bg tcell.Color) (rune, tcell.Color, tcell.Color)
 		}
 	}
 	return ' ', s.palette.foreground(fg), background
+}
+
+func (s *basicScreen) GetContent(x, y int) (rune, []rune, tcell.Style, int) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	return s.Screen.GetContent(x, y)
+}
+
+// Show draws the pointer only for as long as it takes to update the terminal, so that
+// nothing else ever sees it as a part of the content.
+func (s *basicScreen) Show() {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	width, height := s.Screen.Size()
+	if !s.isPointerVisible || s.pointerX >= width || s.pointerY >= height {
+		s.Screen.Show()
+		return
+	}
+	mainc, combc, style, _ := s.Screen.GetContent(s.pointerX, s.pointerY)
+	fg, bg, _ := style.Decompose()
+	pointer := mainc
+	if pointer == '▄' {
+		pointer = ' '
+	} else if pointer == '█' {
+		pointer, bg = ' ', fg
+	}
+	pointerBg := s.palette.contrasting(bg)
+	pointerFg := s.palette.contrasting(pointerBg)
+	pointerStyle := tcell.StyleDefault.Foreground(pointerFg).Background(pointerBg)
+	s.Screen.SetContent(s.pointerX, s.pointerY, pointer, combc, pointerStyle)
+	s.Screen.Show()
+	s.Screen.SetContent(s.pointerX, s.pointerY, mainc, combc, style)
+}
+
+func (s *basicScreen) movePointer(x, y int) {
+	s.mutex.Lock()
+	hasMoved := !s.isPointerVisible || x != s.pointerX || y != s.pointerY
+	s.isPointerVisible = true
+	s.pointerX, s.pointerY = x, y
+	s.mutex.Unlock()
+	if hasMoved {
+		s.Show()
+	}
+}
+
+func (s *basicScreen) hidePointer() {
+	s.mutex.Lock()
+	s.isPointerVisible = false
+	s.mutex.Unlock()
+	s.Show()
 }

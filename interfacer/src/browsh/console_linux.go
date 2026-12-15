@@ -1,13 +1,56 @@
 package browsh
 
 import (
+	"bytes"
+	"encoding/binary"
+	"io"
 	"log/slog"
 	"math"
+	"net"
 	"os"
+	"time"
 	"unsafe"
 
+	"github.com/gdamore/tcell"
 	"golang.org/x/sys/unix"
 )
+
+// The Linux console has no mouse support of its own. The mouse is handled by the GPM daemon,
+// which doesn't send the usual escape sequences, but has its own protocol over a socket.
+// See gpm.h for the details: https://github.com/telmich/gpm
+
+const (
+	gpmSocket         = "/dev/gpmctl"
+	gpmReconnectDelay = 5 * time.Second
+
+	gpmButtonRight  = 1
+	gpmButtonMiddle = 2
+	gpmButtonLeft   = 4
+
+	gpmMove = 1
+	gpmDrag = 2
+	gpmDown = 4
+	gpmUp   = 8
+
+	// The kernel's keyboard modifier bits
+	gpmModShift = 1
+	gpmModCtrl  = 4
+	gpmModAlt   = 8
+)
+
+type gpmConnect struct {
+	EventMask, DefaultMask uint16
+	MinMod, MaxMod         uint16
+	PID, Console           int32
+}
+
+type gpmEvent struct {
+	Buttons, Modifiers   uint8
+	Console              uint16
+	DX, DY, X, Y         int16
+	Type, Clicks, Margin int32
+	WheelDX, WheelDY     int16
+}
 
 // The number of the virtual console that we're running on, eg 3 for /dev/tty3. Or 0 if we're
 // not on one, but in a terminal emulator for instance.
@@ -98,4 +141,101 @@ func consoleGlyphs(tty *os.File) (glyphSet, error) {
 		available[rune(entry.unicode)] = true
 	}
 	return func(r rune) bool { return asciiGlyphs(r) || available[r] }, nil
+}
+
+// GPM can be started or restarted while Browsh is running, so keep trying.
+func (s *basicScreen) readConsoleMouse() {
+	isFirstFailure := true
+	for {
+		connection, err := net.Dial("unix", gpmSocket)
+		if err == nil {
+			isFirstFailure = true
+			err = s.readGPM(connection)
+			connection.Close()
+			s.hidePointer()
+		}
+		if isFirstFailure {
+			slog.Info("No mouse on the Linux console, is GPM running?", "error", err)
+			isFirstFailure = false
+		}
+		time.Sleep(gpmReconnectDelay)
+	}
+}
+
+func (s *basicScreen) readGPM(connection io.ReadWriter) error {
+	request := gpmConnect{
+		EventMask: gpmMove | gpmDrag | gpmDown | gpmUp,
+		// As in other terminals, holding shift leaves the mouse to the terminal. So that text
+		// can still be selected and pasted.
+		MaxMod:  math.MaxUint16 &^ gpmModShift,
+		PID:     int32(os.Getpid()),
+		Console: int32(s.console),
+	}
+	var buffer bytes.Buffer
+	binary.Write(&buffer, binary.NativeEndian, request)
+	if _, err := connection.Write(buffer.Bytes()); err != nil {
+		return err
+	}
+	for {
+		var event gpmEvent
+		if err := binary.Read(connection, binary.NativeEndian, &event); err != nil {
+			return err
+		}
+		s.handleGPMEvent(event)
+	}
+}
+
+func (s *basicScreen) handleGPMEvent(event gpmEvent) {
+	width, height := s.Size()
+	if width <= 0 || height <= 0 {
+		return
+	}
+	// GPM counts from 1 and goes past the edges when dragging
+	x := min(max(int(event.X)-1, 0), width-1)
+	y := min(max(int(event.Y)-1, 0), height-1)
+	s.movePointer(x, y)
+
+	var modifiers tcell.ModMask
+	if event.Modifiers&gpmModShift != 0 {
+		modifiers |= tcell.ModShift
+	}
+	if event.Modifiers&gpmModCtrl != 0 {
+		modifiers |= tcell.ModCtrl
+	}
+	if event.Modifiers&gpmModAlt != 0 {
+		modifiers |= tcell.ModAlt
+	}
+
+	if event.WheelDY != 0 {
+		wheel := tcell.WheelUp
+		steps := int(event.WheelDY)
+		if steps < 0 {
+			wheel = tcell.WheelDown
+			steps = -steps
+		}
+		for i := 0; i < steps; i++ {
+			s.PostEvent(tcell.NewEventMouse(x, y, wheel, modifiers))
+		}
+		return
+	}
+
+	button := tcell.ButtonNone
+	// When a button is released then it's the released button that's in the event
+	if event.Type&gpmUp == 0 {
+		switch {
+		case event.Buttons&gpmButtonLeft != 0:
+			button = tcell.Button1
+		case event.Buttons&gpmButtonMiddle != 0:
+			button = tcell.Button2
+		case event.Buttons&gpmButtonRight != 0:
+			button = tcell.Button3
+		}
+	}
+	mouseEvent := tcell.NewEventMouse(x, y, button, modifiers)
+	if event.Type&(gpmDown|gpmUp) != 0 {
+		s.PostEventWait(mouseEvent)
+	} else {
+		// It doesn't matter if some movement is lost when we're too busy
+		s.PostEvent(mouseEvent)
+	}
 }
