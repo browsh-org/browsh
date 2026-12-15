@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	// TCell seems to be one of the best projects in any language for handling terminal
 	// standards across the major OSs.
@@ -85,9 +86,7 @@ func Shutdown(err error) {
 	} else {
 		slog.Error(msg, "error", err)
 	}
-	if screen != nil {
-		screen.Fini()
-	}
+	closeScreen()
 	isQuitting := errors.Is(err, errNormalExit)
 	stopFirefox(isQuitting)
 	exitCode := 0
@@ -96,6 +95,24 @@ func Shutdown(err error) {
 		exitCode = 1
 	}
 	os.Exit(exitCode)
+}
+
+// When the terminal is gone, eg because its window was closed, then Tcell waits forever for
+// its last input. Browsh would then never exit and keep its websocket port occupied.
+func closeScreen() {
+	if screen == nil {
+		return
+	}
+	closed := make(chan struct{})
+	go func() {
+		screen.Fini()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		slog.Error("Timed out closing the screen")
+	}
 }
 
 func Log(message string) {
