@@ -92,6 +92,7 @@ func Shutdown(err error) {
 	stopFirefox(isQuitting)
 	exitCode := 0
 	if !isQuitting {
+		fmt.Fprintf(os.Stderr, "Browsh: %v\n", err)
 		exitCode = 1
 	}
 	os.Exit(exitCode)
