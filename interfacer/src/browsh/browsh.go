@@ -194,15 +194,22 @@ func toInt32(char string) int32 {
 	return int32(i)
 }
 
-func ttyEntry() {
-	// Hack to force true colours
-	// Follow: https://github.com/gdamore/tcell/pull/183
+func newScreen() (tcell.Screen, error) {
+	// On windows changing TERM generates a "character set not supported" error. The error
+	// comes from tcell.
 	if runtime.GOOS != "windows" {
-		// On windows this generates a "character set not supported" error. The error comes
-		// from tcell.
+		if basicScreen, err := newBasicScreen(); basicScreen != nil || err != nil {
+			return basicScreen, err
+		}
+		// Hack to force true colours
+		// Follow: https://github.com/gdamore/tcell/pull/183
 		os.Setenv("TERM", "xterm-truecolor")
 	}
-	realScreen, err := tcell.NewScreen()
+	return tcell.NewScreen()
+}
+
+func ttyEntry() {
+	realScreen, err := newScreen()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)
