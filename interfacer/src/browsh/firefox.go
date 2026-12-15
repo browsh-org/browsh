@@ -249,11 +249,14 @@ func installWebextension() {
 	if err != nil {
 		Shutdown(err)
 	}
-	path := path.Join(os.TempDir(), "browsh-webext-addon")
+	path := path.Join(os.TempDir(), "browsh-webext-addon.xpi")
 	if err := os.WriteFile(path, []byte(data), 0644); err != nil {
 		Shutdown(err)
 	}
-	args := map[string]interface{}{"path": path}
+	// Firefox accepts unsigned extensions as long as they're temporary. We install it on every
+	// start anyway, and it allows bundling a locally built extension. Note that a temporary
+	// extension isn't copied into the profile, and that it only runs if the file ends in `.xpi`.
+	args := map[string]interface{}{"path": path, "temporary": true}
 	sendFirefoxCommand("Addon:Install", args)
 }
 
