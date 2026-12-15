@@ -91,6 +91,22 @@ var _ = Describe("Basic screen", func() {
 		}
 	})
 
+	It("should show the pointer without changing the content", func() {
+		s, simulation := newTestBasicScreen(16)
+		white := tcell.NewHexColor(0xffffff)
+		s.SetCell(2, 1, tcell.StyleDefault.Foreground(white).Background(white), '▄')
+		s.movePointer(2, 1)
+		_, bg := shownColours(simulation, 2, 1)
+		Expect(bg).To(Equal(tcell.ColorBlack))
+		mainc, _, style, _ := s.GetContent(2, 1)
+		_, bg, _ = style.Decompose()
+		Expect(mainc).To(Equal('▄'))
+		Expect(bg).To(Equal(tcell.Color(7)))
+		s.movePointer(3, 1)
+		_, bg = shownColours(simulation, 2, 1)
+		Expect(bg).To(Equal(tcell.Color(7)))
+	})
+
 	It("should set bright colours on the Linux console", func() {
 		ti, err := linuxTerminfo(webPalette)
 		Expect(err).ToNot(HaveOccurred())
