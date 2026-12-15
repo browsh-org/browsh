@@ -169,6 +169,7 @@ func (f *frame) updateInputBoxes(incoming incomingFrameText) {
 		inputBox.FgColour = incomingInputBox.FgColour
 		inputBox.TagName = incomingInputBox.TagName
 		inputBox.Type = incomingInputBox.Type
+		inputBox.SubmitsOnEnter = incomingInputBox.SubmitsOnEnter
 	}
 }
 

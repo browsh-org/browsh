@@ -11,9 +11,23 @@ const NON_TEXT_INPUTS = [
   "submit",
 ];
 
+// Some sites, notably Google, use a <textarea> for what is really a one line search box.
+// Only trust explicit hints from the site, because plenty of genuinely multi-line boxes,
+// like those in chat apps, also start out with a single row.
+function isSearchTextarea(element) {
+  return (
+    element.tagName === "TEXTAREA" &&
+    (["combobox", "searchbox"].includes(element.getAttribute("role")) ||
+      ["search", "go"].includes(element.getAttribute("enterkeyhint")))
+  );
+}
+
 // Does pressing ENTER in this element submit it, rather than add a new line?
 function submitsOnEnter(element) {
-  return element.tagName === "INPUT" && !NON_TEXT_INPUTS.includes(element.type);
+  if (element.tagName === "INPUT") {
+    return !NON_TEXT_INPUTS.includes(element.type);
+  }
+  return isSearchTextarea(element);
 }
 
 // Changing a field from a script doesn't trigger any events. But many sites keep their own

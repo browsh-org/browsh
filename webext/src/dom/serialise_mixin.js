@@ -1,4 +1,5 @@
 import utils from "utils";
+import { submitsOnEnter } from "dom/text_fields";
 
 export default (MixinBase) =>
   class extends MixinBase {
@@ -265,6 +266,7 @@ export default (MixinBase) =>
           height: height,
           tag_name: i.nodeName,
           type: type,
+          submits_on_enter: submitsOnEnter(i),
           colour: [font_rgb[0], font_rgb[1], font_rgb[2]],
         };
       });
