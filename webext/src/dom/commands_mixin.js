@@ -1,4 +1,5 @@
 import utils from "utils";
+import { setText } from "dom/text_fields";
 
 export default (MixinBase) =>
   class extends MixinBase {
@@ -107,11 +108,7 @@ export default (MixinBase) =>
       )[0];
       if (input_box) {
         input_box.focus();
-        if (input_box.getAttribute("role") == "textbox") {
-          input_box.innerHTML = input.text;
-        } else {
-          input_box.value = input.text;
-        }
+        setText(input_box, input.text);
       }
     }
 
