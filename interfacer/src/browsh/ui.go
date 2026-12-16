@@ -2,13 +2,31 @@ package browsh
 
 import (
 	"log/slog"
+	"unicode/utf8"
 
 	"github.com/gdamore/tcell"
 	"github.com/spf13/viper"
 )
 
+// A button in the URL bar
+type uiButton struct {
+	label string
+	click func()
+}
+
+// The buttons to the left of the URL. There's a space on both sides of each icon, so that
+// they're easier to hit.
+var urlBarButtons = []uiButton{
+	{" ← ", historyBack},
+	{" → ", historyForward},
+	{" ↻ ", reloadPage},
+}
+
+// Where the URL starts, so right after the buttons
+var urlBarX = urlBarButtonsWidth()
+
 var urlInputBox = inputBox{
-	X:        0,
+	X:        urlBarX,
 	Y:        1,
 	Height:   1,
 	text:     nil,
@@ -74,15 +92,94 @@ func renderTabs() {
 
 func renderURLBar() {
 	var content []rune
+	renderURLBarButtons()
 	if urlInputBox.isActive {
-		writeString(0, 1, string(content), tcell.StyleDefault)
-		content = append(urlInputBox.text, ' ')
+		content = urlInputBox.textToDisplay()
 		urlInputBox.renderURLBox()
 	} else {
 		content = []rune(CurrentTab.URI)
-		writeString(0, 1, string(content), tcell.StyleDefault)
+		writeString(urlBarX, urlInputBox.Y, string(content), tcell.StyleDefault)
 	}
-	fillLineToEnd(len(content), 1)
+	fillLineToEnd(urlBarX+len(content), urlInputBox.Y)
+}
+
+func renderURLBarButtons() {
+	x := 0
+	for _, button := range urlBarButtons {
+		writeString(x, urlInputBox.Y, button.label, tcell.StyleDefault)
+		x += utf8.RuneCountInString(button.label)
+	}
+}
+
+func urlBarButtonsWidth() int {
+	width := 0
+	for _, button := range urlBarButtons {
+		width += utf8.RuneCountInString(button.label)
+	}
+	return width
+}
+
+func resizeURLBar() {
+	width, _ := screen.Size()
+	urlInputBox.Width = max(width-urlBarX, 1)
+}
+
+// Handle a click in the rows above the page
+func handleUIClick(x, y int) {
+	if y < urlInputBox.Y {
+		return
+	}
+	if x >= urlBarX {
+		clickURL(x)
+	} else {
+		urlBarFocus(false)
+		clickURLBarButton(x)
+	}
+	renderUI()
+	screen.Show()
+}
+
+// Like in desktop browsers, the first click selects the whole URL and the next one places
+// the cursor.
+func clickURL(x int) {
+	if !urlInputBox.isActive {
+		urlBarFocus(true)
+		return
+	}
+	urlInputBox.selectionOff()
+	urlInputBox.textCursor = urlInputBox.xScroll + x - urlInputBox.X
+	urlInputBox.limitTextCursor()
+}
+
+func clickURLBarButton(x int) {
+	right := 0
+	for _, button := range urlBarButtons {
+		right += utf8.RuneCountInString(button.label)
+		if x < right {
+			button.click()
+			return
+		}
+	}
+}
+
+func historyBack() {
+	sendNavigationCommand("/history_back")
+}
+
+func historyForward() {
+	sendNavigationCommand("/history_forward")
+}
+
+func reloadPage() {
+	sendNavigationCommand("/reload")
+}
+
+func sendNavigationCommand(command string) {
+	// The webextension doesn't know about the new tab yet, so it would navigate the previous one
+	if isNewEmptyTabActive() {
+		return
+	}
+	sendMessageToWebExtension(command)
 }
 
 func urlBarFocusToggle() {
@@ -99,6 +196,9 @@ func urlBarFocus(on bool) {
 		urlInputBox.isActive = false
 		urlInputBox.selectionOff()
 	} else {
+		if activeInputBox != nil {
+			activeInputBox.isActive = false
+		}
 		activeInputBox = &urlInputBox
 		urlInputBox.isActive = true
 		urlInputBox.xScroll = 0
