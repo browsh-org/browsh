@@ -18,6 +18,9 @@ import (
 	"github.com/spf13/viper"
 )
 
+// Where the URL starts, after the navigation buttons
+const urlX = 9
+
 var (
 	staticFileServerPort = "4444"
 	simScreen            tcell.SimulationScreen
@@ -155,7 +158,7 @@ func GotoURL(url string) {
 	WaitForPageLoad()
 	// TODO: Looking for the URL isn't optimal because it could be the same URL
 	// as the previous test.
-	gomega.Expect(url).To(BeInFrameAt(0, 1))
+	gomega.Expect(url).To(BeInFrameAt(urlX, 1))
 	// TODO: hack to work around bug where text sometimes doesn't render on page load.
 	// Clicking with the mouse triggers a reparse by the web extension
 	mouseClick(3, 6)
