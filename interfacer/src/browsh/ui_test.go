@@ -138,4 +138,35 @@ var _ = Describe("Browser UI", func() {
 		Expect(sentMessages()).To(HaveLen(3))
 		Expect(urlInputBox.isActive).To(BeFalse())
 	})
+
+	Describe("Tab bar", func() {
+		It("should load a page in the empty tab its URL was entered in", func() {
+			createNewEmptyTab()
+			urlInputBox.text = []rune(url)
+			handleInputBoxInput(tcell.NewEventKey(tcell.KeyEnter, '\r', tcell.ModNone))
+			Expect(sentMessages()).To(ContainElement("/new_tab," + url))
+			createNewEmptyTab()
+			parseJSONTabState(`{"id": 5, "active": true, "title": "Loaded"}`)
+			Expect(tabsOrder).To(Equal([]int{1, 5, -2}))
+			Expect(CurrentTab.ID).To(Equal(-2))
+			Expect(urlInputBox.isActive).To(BeTrue())
+		})
+
+		It("should show the loaded page when its empty tab is the current one", func() {
+			createNewEmptyTab()
+			createNewEmptyTab()
+			urlInputBox.text = []rune(url)
+			handleInputBoxInput(tcell.NewEventKey(tcell.KeyEnter, '\r', tcell.ModNone))
+			parseJSONTabState(`{"id": 5, "active": true, "title": "Loaded"}`)
+			Expect(tabsOrder).To(Equal([]int{1, -1, 5}))
+			Expect(CurrentTab.ID).To(Equal(5))
+		})
+
+		It("should keep an empty tab when a page opens a tab by itself", func() {
+			createNewEmptyTab()
+			parseJSONTabState(`{"id": 5, "active": true, "title": "Popup"}`)
+			Expect(tabsOrder).To(Equal([]int{1, -1, 5}))
+			Expect(CurrentTab.ID).To(Equal(-1))
+		})
+	})
 })
