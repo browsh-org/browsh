@@ -75,10 +75,13 @@ func startHeadlessFirefox() {
 	} else {
 		profilePath := getFirefoxProfilePath()
 		slog.Info("Using default profile", "path", profilePath)
+		if err := disableSafeModePrompt(profilePath); err != nil {
+			slog.Error("Couldn't disable Firefox's safe mode prompt", "error", err)
+		}
 		args = append(args, "--profile", profilePath)
 	}
 	firefoxProcess := exec.Command(firefoxPath, args...)
-	defer firefoxProcess.Process.Kill()
+	dieWithBrowsh(firefoxProcess)
 	stdout, err := firefoxProcess.StdoutPipe()
 	if err != nil {
 		Shutdown(err)
@@ -86,10 +89,15 @@ func startHeadlessFirefox() {
 	if err := firefoxProcess.Start(); err != nil {
 		Shutdown(err)
 	}
+	instance := trackFirefox(firefoxProcess)
 	in := bufio.NewScanner(stdout)
 	for in.Scan() {
 		slog.Info("FF-CONSOLE", "stdout", in.Text())
 	}
+	firefoxProcess.Wait()
+	close(instance.exited)
+	// Does nothing when we're already shutting down
+	Shutdown(errors.New("Firefox has unexpectedly closed"))
 }
 
 func checkIfFirefoxIsAlreadyRunning() {
@@ -97,9 +105,11 @@ func checkIfFirefoxIsAlreadyRunning() {
 		return
 	}
 	processes := Shell("ps aux")
-	r, _ := regexp.Compile("firefox.*--headless")
-	if r.MatchString(processes) {
-		Shutdown(errors.New("A headless Firefox is already running"))
+	// Only match the process itself, not for instance an editor or a shell that mentions it
+	r := regexp.MustCompile(`(?m)^\S+\s+(\d+)(?:\s+\S+){8}\s+\S*firefox\S*\s.*--headless`)
+	if match := r.FindStringSubmatch(processes); match != nil {
+		Shutdown(errors.New("A headless Firefox is already running, possibly for another " +
+			"Browsh. If not, then stop it with: kill " + match[1]))
 	}
 }
 
@@ -239,11 +249,14 @@ func installWebextension() {
 	if err != nil {
 		Shutdown(err)
 	}
-	path := path.Join(os.TempDir(), "browsh-webext-addon")
+	path := path.Join(os.TempDir(), "browsh-webext-addon.xpi")
 	if err := os.WriteFile(path, []byte(data), 0644); err != nil {
 		Shutdown(err)
 	}
-	args := map[string]interface{}{"path": path}
+	// Firefox accepts unsigned extensions as long as they're temporary. We install it on every
+	// start anyway, and it allows bundling a locally built extension. Note that a temporary
+	// extension isn't copied into the profile, and that it only runs if the file ends in `.xpi`.
+	args := map[string]interface{}{"path": path, "temporary": true}
 	sendFirefoxCommand("Addon:Install", args)
 }
 
@@ -311,7 +324,7 @@ func setupFirefox() {
 		go beginTimeLimit()
 	}
 	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	go func() {
 		<-sigs
 		quitBrowsh()
@@ -324,6 +337,9 @@ func setupFirefox() {
 func StartFirefox() {
 	if !viper.GetBool("firefox.use-existing") {
 		writeString(0, 16, "Waiting for Firefox to connect...", tcell.StyleDefault)
+		if screen != nil {
+			screen.Show()
+		}
 		if IsTesting {
 			writeString(0, 17, "TEST MODE", tcell.StyleDefault)
 			go startWERFirefox()
@@ -338,5 +354,8 @@ func StartFirefox() {
 }
 
 func quitFirefox() {
+	if marionette == nil {
+		return
+	}
 	sendFirefoxCommand("Marionette:Quit", map[string]interface{}{})
 }

@@ -25,6 +25,7 @@ type inputBox struct {
 	Height         int      `json:"height"`
 	TagName        string   `json:"tag_name"`
 	Type           string   `json:"type"`
+	SubmitsOnEnter bool     `json:"submits_on_enter"`
 	FgColour       [3]int32 `json:"colour"`
 	bgColour       [3]int32
 	isActive       bool
@@ -132,7 +133,11 @@ func (i *inputBox) isMultiLine() bool {
 	if urlInputBox.isActive {
 		return false
 	}
-	return i.TagName == "TEXTAREA" || i.Type == "textbox"
+	if i.TagName == "TEXTAREA" {
+		// Some sites, like Google, use a textarea as a single line search box
+		return !i.SubmitsOnEnter
+	}
+	return i.Type == "textbox"
 }
 
 func (i *inputBox) textToDisplay() []rune {
@@ -177,6 +182,7 @@ func (i *inputBox) sendInputBoxToBrowser() {
 func (i *inputBox) handleEnterKey(modifier tcell.ModMask) {
 	if urlInputBox.isActive {
 		if isNewEmptyTabActive() {
+			CurrentTab.isOpening = true
 			sendMessageToWebExtension("/new_tab," + string(i.text))
 		} else {
 			sendMessageToWebExtension("/url_bar," + string(i.text))

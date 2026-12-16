@@ -33,5 +33,11 @@
     "webRequest",
     "webRequestBlocking",
     "tabs"
-  ]
+  ],
+
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "{8ff2d753-2dc8-46de-a837-fa28331d9fcf}"
+    }
+  }
 }

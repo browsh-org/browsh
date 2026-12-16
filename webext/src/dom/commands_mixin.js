@@ -1,4 +1,5 @@
 import utils from "utils";
+import { pressEnter, setText, submitsOnEnter } from "dom/text_fields";
 
 export default (MixinBase) =>
   class extends MixinBase {
@@ -36,9 +37,6 @@ export default (MixinBase) =>
         case "/url":
           url = utils.rebuildArgsToSingleArg(parts);
           document.location.href = url;
-          break;
-        case "/history_back":
-          history.go(-1);
           break;
         case "/window_stop":
           window.stop();
@@ -107,11 +105,7 @@ export default (MixinBase) =>
       )[0];
       if (input_box) {
         input_box.focus();
-        if (input_box.getAttribute("role") == "textbox") {
-          input_box.innerHTML = input.text;
-        } else {
-          input_box.value = input.text;
-        }
+        setText(input_box, input.text);
       }
     }
 
@@ -167,23 +161,18 @@ export default (MixinBase) =>
         );
         return;
       }
+      if (key.key === 13 && submitsOnEnter(el)) {
+        pressEnter(el);
+        return;
+      }
       const key_object = {
         key: key.char,
         keyCode: key.key,
       };
-      let event_press = new KeyboardEvent("keypress", key_object);
       let event_down = new KeyboardEvent("keydown", key_object);
       let event_up = new KeyboardEvent("keyup", key_object);
-      // Generally sending down/up serves more use cases. But default input forms
-      // don't listen for down/up to make the form submit. So this makes the assumption
-      // that it's okay to send ENTER twice to an input box without any serious side
-      // effects.
-      if (key.key === 13 && el.tagName === "INPUT") {
-        el.dispatchEvent(event_press);
-      } else {
-        el.dispatchEvent(event_down);
-        el.dispatchEvent(event_up);
-      }
+      el.dispatchEvent(event_down);
+      el.dispatchEvent(event_up);
     }
 
     _mouseAction(type, x, y) {

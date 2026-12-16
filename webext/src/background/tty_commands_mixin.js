@@ -23,6 +23,15 @@ export default (MixinBase) =>
         case "/url_bar":
           this._handleURLBarInput(parts.slice(1).join(","));
           break;
+        case "/history_back":
+          this._navigate("goBack");
+          break;
+        case "/history_forward":
+          this._navigate("goForward");
+          break;
+        case "/reload":
+          this._navigate("reload");
+          break;
         case "/new_tab":
           this.createNewTab(parts.slice(1).join(","));
           break;
@@ -157,6 +166,15 @@ export default (MixinBase) =>
           this.log(`Error loading: ${url} \nError: ${error}`);
         }
       );
+    }
+
+    // `action` is the name of a function in the `browser.tabs` API. Unlike the content
+    // script, it also works for pages that the content script can't run in.
+    _navigate(action) {
+      browser.tabs[action](parseInt(this.currentTab().id)).catch((error) => {
+        // For example, there's nothing to go back to
+        this.log(`Couldn't ${action}: ${error}`);
+      });
     }
 
     switchToTab(id) {

@@ -18,6 +18,10 @@ var tabsOrder []int
 // the tab being deleted, so we need to keep track of all deleted IDs
 var tabsDeleted []int
 
+// New empty tabs only exist here and not in the browser, so they have negative IDs to tell
+// them apart. This is the ID of the last one.
+var lastEmptyTabID int
+
 // A single tab synced from the browser
 type tab struct {
 	ID            int    `json:"id"`
@@ -27,6 +31,8 @@ type tab struct {
 	PageState     string `json:"page_state"`
 	StatusMessage string `json:"status_message"`
 	frame         frame
+	// Whether this is an empty tab, whose URL the browser is opening in a real tab
+	isOpening bool
 }
 
 func ResetTabs() {
@@ -34,15 +40,34 @@ func ResetTabs() {
 	CurrentTab = nil
 	tabsOrder = nil
 	tabsDeleted = nil
+	lastEmptyTabID = 0
 }
 
 func ensureTabExists(id int) {
-	if _, ok := Tabs[id]; !ok {
-		newTab(id)
-		if isNewEmptyTabActive() {
-			removeTab(-1)
+	if isTabPresent(id) {
+		return
+	}
+	newTab(id)
+	for _, emptyID := range tabsOrder {
+		if Tabs[emptyID].isOpening {
+			replaceEmptyTab(emptyID, id)
+			return
 		}
 	}
+}
+
+// Put a tab that was just added in the place of the empty tab it was opened from
+func replaceEmptyTab(emptyID, id int) {
+	removeTabIDfromTabsOrder(id)
+	for i := range tabsOrder {
+		if tabsOrder[i] == emptyID {
+			tabsOrder[i] = id
+		}
+	}
+	if CurrentTab.ID == emptyID {
+		CurrentTab = Tabs[id]
+	}
+	delete(Tabs, emptyID)
 }
 
 func isTabPresent(id int) bool {
@@ -66,8 +91,13 @@ func removeTab(id int) {
 		quitBrowsh()
 	}
 	tabsDeleted = append(tabsDeleted, id)
-	sendMessageToWebExtension(fmt.Sprintf("/remove_tab,%d", id))
-	nextTab()
+	if id >= 0 {
+		sendMessageToWebExtension(fmt.Sprintf("/remove_tab,%d", id))
+	}
+	if CurrentTab.ID == id {
+		urlBarFocus(false)
+		nextTab()
+	}
 	removeTabIDfromTabsOrder(id)
 	delete(Tabs, id)
 	renderUI()
@@ -89,11 +119,9 @@ func removeTabIDfromTabsOrder(id int) {
 // tab then we can't talk to it to tell it navigate. So we need to only create a real new
 // tab when we actually have a URL.
 func createNewEmptyTab() {
-	if isNewEmptyTabActive() {
-		return
-	}
-	newTab(-1)
-	tab := Tabs[-1]
+	lastEmptyTabID--
+	newTab(lastEmptyTabID)
+	tab := Tabs[lastEmptyTabID]
 	tab.Title = "New Tab"
 	tab.URI = ""
 	tab.Active = true
@@ -105,7 +133,7 @@ func createNewEmptyTab() {
 }
 
 func isNewEmptyTabActive() bool {
-	return isTabPresent(-1)
+	return CurrentTab != nil && CurrentTab.ID < 0
 }
 
 func nextTab() {
@@ -116,7 +144,9 @@ func nextTab() {
 			} else {
 				i++
 			}
-			sendMessageToWebExtension(fmt.Sprintf("/switch_to_tab,%d", tabsOrder[i]))
+			if tabsOrder[i] >= 0 {
+				sendMessageToWebExtension(fmt.Sprintf("/switch_to_tab,%d", tabsOrder[i]))
+			}
 			CurrentTab = Tabs[tabsOrder[i]]
 			renderUI()
 			renderCurrentTabWindow()

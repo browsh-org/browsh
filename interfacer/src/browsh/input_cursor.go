@@ -25,7 +25,7 @@ func (i *inputBox) renderSelectionCursor() {
 	textLength := len(i.text)
 	for index := 0; index < textLength; index++ {
 		x, y = i.getCoordsOfIndex(index)
-		if x >= i.selectionStart && x < i.selectionEnd {
+		if index >= i.selectionStart && index < i.selectionEnd && x >= i.X {
 			reverseCellColour(x, y)
 		}
 	}
