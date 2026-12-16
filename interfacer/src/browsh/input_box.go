@@ -182,6 +182,7 @@ func (i *inputBox) sendInputBoxToBrowser() {
 func (i *inputBox) handleEnterKey(modifier tcell.ModMask) {
 	if urlInputBox.isActive {
 		if isNewEmptyTabActive() {
+			CurrentTab.isOpening = true
 			sendMessageToWebExtension("/new_tab," + string(i.text))
 		} else {
 			sendMessageToWebExtension("/url_bar," + string(i.text))
