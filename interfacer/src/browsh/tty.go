@@ -186,6 +186,10 @@ func handleMouseEvent(ev *tcell.EventMouse) {
 	if button == 1 {
 		CurrentTab.frame.maybeFocusInputBox(xInFrame, yInFrame)
 	}
+	// The webextension doesn't know about the new tab yet, so the previous one would get this
+	if isNewEmptyTabActive() {
+		return
+	}
 	eventMap := map[string]interface{}{
 		"button":    int(button),
 		"mouse_x":   int(xInFrame),
