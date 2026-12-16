@@ -140,6 +140,53 @@ var _ = Describe("Browser UI", func() {
 	})
 
 	Describe("Tab bar", func() {
+		addTab := func(id int, title string) {
+			newTab(id)
+			Tabs[id].Title = title
+			renderUI()
+		}
+
+		It("should show a button to close each tab and one for a new tab", func() {
+			Expect(row(0)).To(HavePrefix("A title that is l × | +  "))
+			simulation.SetSize(60, 10)
+			addTab(2, "Short")
+			Expect(row(0)).To(HavePrefix("A title that is l × |Short             "))
+		})
+
+		It("should shrink the tabs when they don't fit", func() {
+			addTab(2, "Second")
+			Expect(row(0)).To(Equal("A title that i × |Second         × | +  "))
+			for id := 3; id <= 20; id++ {
+				addTab(id, "More")
+			}
+			Expect(row(0)).To(HaveSuffix(" + "))
+			click(38, 0)
+			Expect(CurrentTab.ID).To(Equal(-1))
+		})
+
+		It("should open a new tab", func() {
+			click(22, 0)
+			Expect(CurrentTab.ID).To(Equal(-1))
+			Expect(tabsOrder).To(Equal([]int{1, -1}))
+			Expect(urlInputBox.isActive).To(BeTrue())
+			Expect(row(0)).To(ContainSubstring("|New Tab"))
+			// The previous page mustn't get clicks in the new tab
+			click(5, 5)
+			Expect(sentMessages()).To(BeEmpty())
+		})
+
+		It("should open several empty tabs", func() {
+			simulation.SetSize(80, 10)
+			click(22, 0)
+			click(43, 0)
+			Expect(tabsOrder).To(Equal([]int{1, -1, -2}))
+			Expect(CurrentTab.ID).To(Equal(-2))
+			click(39, 0)
+			Expect(tabsOrder).To(Equal([]int{1, -2}))
+			Expect(CurrentTab.ID).To(Equal(-2))
+			Expect(sentMessages()).To(BeEmpty())
+		})
+
 		It("should load a page in the empty tab its URL was entered in", func() {
 			createNewEmptyTab()
 			urlInputBox.text = []rune(url)
@@ -167,6 +214,32 @@ var _ = Describe("Browser UI", func() {
 			parseJSONTabState(`{"id": 5, "active": true, "title": "Popup"}`)
 			Expect(tabsOrder).To(Equal([]int{1, -1, 5}))
 			Expect(CurrentTab.ID).To(Equal(-1))
+		})
+
+		It("should close the current tab", func() {
+			addTab(2, "Second")
+			click(14, 0)
+			Expect(tabsOrder).To(Equal([]int{2}))
+			Expect(CurrentTab.ID).To(Equal(2))
+			Expect(sentMessages()).To(Equal([]string{"/remove_tab,1", "/switch_to_tab,2"}))
+			Expect(row(0)).To(HavePrefix("Second            × | +  "))
+		})
+
+		It("should close another tab without leaving the current one", func() {
+			addTab(2, "Second")
+			click(32, 0)
+			Expect(tabsOrder).To(Equal([]int{1}))
+			Expect(CurrentTab.ID).To(Equal(1))
+			Expect(sentMessages()).To(Equal([]string{"/remove_tab,2"}))
+		})
+
+		It("should stop editing the URL when closing a new tab", func() {
+			createNewEmptyTab()
+			renderUI()
+			click(32, 0)
+			Expect(CurrentTab.ID).To(Equal(1))
+			Expect(urlInputBox.isActive).To(BeFalse())
+			Expect(line()).To(ContainSubstring(url))
 		})
 	})
 })
