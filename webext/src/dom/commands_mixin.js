@@ -38,9 +38,6 @@ export default (MixinBase) =>
           url = utils.rebuildArgsToSingleArg(parts);
           document.location.href = url;
           break;
-        case "/history_back":
-          history.go(-1);
-          break;
         case "/window_stop":
           window.stop();
           break;
