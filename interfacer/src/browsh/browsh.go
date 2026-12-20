@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	// TCell seems to be one of the best projects in any language for handling terminal
 	// standards across the major OSs.
@@ -68,8 +70,15 @@ func Initialise() {
 	loadConfig()
 }
 
+var isShuttingDown atomic.Bool
+
 // Shutdown tries its best to cleanly shutdown browsh and the associated browser
 func Shutdown(err error) {
+	// Shutting down causes other errors, such as Firefox disappearing. So only the first one
+	// counts, the others just wait for the process to exit.
+	if !isShuttingDown.CompareAndSwap(false, true) {
+		select {}
+	}
 	msg := "shutting down"
 	var e *errors.Error
 	if errors.As(err, &e) {
@@ -77,14 +86,33 @@ func Shutdown(err error) {
 	} else {
 		slog.Error(msg, "error", err)
 	}
-	if screen != nil {
-		screen.Fini()
-	}
+	closeScreen()
+	isQuitting := errors.Is(err, errNormalExit)
+	stopFirefox(isQuitting)
 	exitCode := 0
-	if !errors.Is(err, errNormalExit) {
+	if !isQuitting {
+		fmt.Fprintf(os.Stderr, "Browsh: %v\n", err)
 		exitCode = 1
 	}
 	os.Exit(exitCode)
+}
+
+// When the terminal is gone, eg because its window was closed, then Tcell waits forever for
+// its last input. Browsh would then never exit and keep its websocket port occupied.
+func closeScreen() {
+	if screen == nil {
+		return
+	}
+	closed := make(chan struct{})
+	go func() {
+		screen.Fini()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		slog.Error("Timed out closing the screen")
+	}
 }
 
 func Log(message string) {
@@ -143,9 +171,10 @@ func TTYStart(injectedScreen tcell.Screen) {
 		"Starting Browsh v"+browshVersion+", the modern text-based web browser.",
 		tcell.StyleDefault,
 	)
+	// Before starting Firefox, so that it's possible to quit if that takes too long
+	go readStdin()
 	StartFirefox()
 	slog.Info("Starting Browsh CLI client")
-	go readStdin()
 	startWebSocketServer()
 }
 
@@ -165,15 +194,22 @@ func toInt32(char string) int32 {
 	return int32(i)
 }
 
-func ttyEntry() {
-	// Hack to force true colours
-	// Follow: https://github.com/gdamore/tcell/pull/183
+func newScreen() (tcell.Screen, error) {
+	// On windows changing TERM generates a "character set not supported" error. The error
+	// comes from tcell.
 	if runtime.GOOS != "windows" {
-		// On windows this generates a "character set not supported" error. The error comes
-		// from tcell.
+		if basicScreen, err := newBasicScreen(); basicScreen != nil || err != nil {
+			return basicScreen, err
+		}
+		// Hack to force true colours
+		// Follow: https://github.com/gdamore/tcell/pull/183
 		os.Setenv("TERM", "xterm-truecolor")
 	}
-	realScreen, err := tcell.NewScreen()
+	return tcell.NewScreen()
+}
+
+func ttyEntry() {
+	realScreen, err := newScreen()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)

@@ -3,6 +3,7 @@ package test
 import (
 	"testing"
 
+	"github.com/browsh-org/browsh/interfacer/src/browsh"
 	"github.com/gdamore/tcell"
 	. "github.com/onsi/ginkgo"
 	. "github.com/onsi/gomega"
@@ -22,7 +23,7 @@ var _ = Describe("Showing a basic webpage", func() {
 		It("should have the page title and current URL", func() {
 			Expect("Smörgåsbord").To(BeInFrameAt(0, 0))
 			URL := testSiteURL + "/smorgasbord/"
-			Expect(URL).To(BeInFrameAt(0, 1))
+			Expect(URL).To(BeInFrameAt(urlX, 1))
 		})
 
 		Describe("Interaction", func() {
@@ -31,6 +32,29 @@ var _ = Describe("Showing a basic webpage", func() {
 				Keyboard(testSiteURL + "/smorgasbord/another.html")
 				SpecialKey(tcell.KeyEnter)
 				Expect("Another").To(BeInFrameAt(0, 0))
+			})
+
+			It("should navigate to a new page by clicking the URL bar", func() {
+				mouseClick(urlX+3, 1)
+				Keyboard(testSiteURL + "/smorgasbord/another.html")
+				SpecialKey(tcell.KeyEnter)
+				Expect("Another").To(BeInFrameAt(0, 0))
+			})
+
+			It("should go back, forward and reload with the buttons", func() {
+				GotoURL(testSiteURL + "/smorgasbord/another.html")
+				Expect("Another▄webpage").To(BeInFrameAt(1, 3))
+				mouseClick(1, 1)
+				Expect("Smörgåsbord").To(BeInFrameAt(0, 0))
+				Expect("Another▄page").To(BeInFrameAt(12, 18))
+				mouseClick(4, 1)
+				Expect("Another▄webpage").To(BeInFrameAt(1, 3))
+				WaitForPageLoad()
+				mouseClick(7, 1)
+				Eventually(func() string {
+					return browsh.CurrentTab.PageState
+				}, perTestTimeout, "5ms").ShouldNot(Equal("parsing_complete"))
+				Expect("Another▄webpage").To(BeInFrameAt(1, 3))
 			})
 
 			It("should navigate to a new page by clicking a link", func() {
@@ -145,6 +169,33 @@ var _ = Describe("Showing a basic webpage", func() {
 					SpecialKey(tcell.KeyCtrlL)
 				})
 
+				It("should open and close tabs with the mouse", func() {
+					mouseClick(39, 0)
+					Expect(" + ").To(BeInFrameAt(21, 0))
+					mouseClick(22, 0)
+					Expect("New Tab").To(BeInFrameAt(21, 0))
+					Keyboard(testSiteURL + "/smorgasbord/another.html")
+					SpecialKey(tcell.KeyEnter)
+					Expect("Another").To(BeInFrameAt(21, 0))
+					WaitForPageLoad()
+					mouseClick(18, 0)
+					Expect("Another").To(BeInFrameAt(0, 0))
+					Expect(" + ").To(BeInFrameAt(21, 0))
+					Expect("Another▄webpage").To(BeInFrameAt(1, 3))
+				})
+
+				It("should load a page with another empty tab open", func() {
+					mouseClick(43, 0)
+					Expect("New Tab").To(BeInFrameAt(42, 0))
+					Keyboard(testSiteURL + "/smorgasbord/another.html")
+					SpecialKey(tcell.KeyEnter)
+					Expect("Another").To(BeInFrameAt(42, 0))
+					Expect("New Tab").To(BeInFrameAt(21, 0))
+					Expect("Another▄webpage").To(BeInFrameAt(1, 3))
+					mouseClick(39, 0)
+					Expect("Another").To(BeInFrameAt(21, 0))
+				})
+
 				It("should be able to goto a new URL", func() {
 					Keyboard(testSiteURL + "/smorgasbord/another.html")
 					SpecialKey(tcell.KeyEnter)
@@ -152,12 +203,12 @@ var _ = Describe("Showing a basic webpage", func() {
 				})
 
 				It("should cycle to the next tab", func() {
-					Expect("                   ").To(BeInFrameAt(0, 1))
+					Expect("                   ").To(BeInFrameAt(urlX, 1))
 					SpecialKey(tcell.KeyCtrlL)
 					GotoURL(testSiteURL + "/smorgasbord/another.html")
 					triggerUserKeyFor("tty.keys.next-tab")
 					URL := testSiteURL + "/smorgasbord/             "
-					Expect(URL).To(BeInFrameAt(0, 1))
+					Expect(URL).To(BeInFrameAt(urlX, 1))
 				})
 			})
 		})

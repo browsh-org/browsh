@@ -14,6 +14,8 @@ import (
 var (
 	screen   tcell.Screen
 	uiHeight = 2
+	// Whether the left mouse button is held down, and whether it was pressed above the page
+	isMouseDown, isMouseDownInUI bool
 	// IsMonochromeMode decides whether to render the TTY in full colour or monochrome
 	IsMonochromeMode = false
 
@@ -33,7 +35,7 @@ func setupTcell() {
 
 func sendTtySize() {
 	width, height := screen.Size()
-	urlInputBox.Width = width
+	resizeURLBar()
 	sendMessageToWebExtension(fmt.Sprintf("/tty_size,%d,%d", width, height))
 }
 
@@ -75,7 +77,7 @@ func handleUserKeyPress(ev *tcell.EventKey) {
 		removeTab(CurrentTab.ID)
 	case tcell.KeyBackspace, tcell.KeyBackspace2:
 		if activeInputBox == nil {
-			sendMessageToWebExtension("/tab_command,/history_back")
+			historyBack()
 		}
 	}
 	if ev.Rune() == 'm' && ev.Modifiers() == 4 {
@@ -183,8 +185,25 @@ func handleMouseEvent(ev *tcell.EventMouse) {
 	if button == tcell.WheelUp || button == tcell.WheelDown {
 		handleMouseScroll(button)
 	}
-	if button == 1 {
+	if isMouseEventForUI(y, button) {
+		if button == tcell.Button1 && !isMouseDown {
+			isMouseDown, isMouseDownInUI = true, true
+			handleUIClick(x, y)
+		}
+		return
+	}
+	isMouseDown = button == tcell.Button1
+	if button == tcell.Button1 {
+		if urlInputBox.isActive {
+			urlBarFocus(false)
+			renderURLBar()
+			screen.Show()
+		}
 		CurrentTab.frame.maybeFocusInputBox(xInFrame, yInFrame)
+	}
+	// The webextension doesn't know about the new tab yet, so the previous one would get this
+	if isNewEmptyTabActive() {
+		return
 	}
 	eventMap := map[string]interface{}{
 		"button":    int(button),
@@ -194,6 +213,18 @@ func handleMouseEvent(ev *tcell.EventMouse) {
 	}
 	marshalled, _ := json.Marshal(eventMap)
 	sendMessageToWebExtension("/stdin," + string(marshalled))
+}
+
+// The page mustn't get the mouse events that happen above it. However, whatever is started by
+// pressing the button has to be finished in the same place, even if the mouse has moved away.
+func isMouseEventForUI(y int, button tcell.ButtonMask) bool {
+	if isMouseDownInUI {
+		if button == tcell.ButtonNone {
+			isMouseDown, isMouseDownInUI = false, false
+		}
+		return true
+	}
+	return y < uiHeight && !isMouseDown
 }
 
 func handleMouseScroll(scrollType tcell.ButtonMask) {
@@ -217,8 +248,6 @@ func handleMouseScroll(scrollType tcell.ButtonMask) {
 }
 
 func handleTTYResize() {
-	width, _ := screen.Size()
-	urlInputBox.Width = width
 	screen.Sync()
 	sendTtySize()
 }

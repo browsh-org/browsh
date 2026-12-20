@@ -6,8 +6,9 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 
-	"github.com/go-errors/errors"
 	"github.com/gorilla/websocket"
 	"github.com/spf13/viper"
 )
@@ -18,7 +19,7 @@ var (
 		ReadBufferSize:  1024,
 		WriteBufferSize: 1024,
 	}
-	stdinChannel              = make(chan string)
+	currentConnection         atomic.Pointer[extensionConnection]
 	IsConnectedToWebExtension = false
 )
 
@@ -37,34 +38,61 @@ func startWebSocketServer() {
 	}
 }
 
-func sendMessageToWebExtension(message string) {
-	if !IsConnectedToWebExtension {
-		slog.Info("Webextension not connected. Message not sent", "message", message)
-		return
+// The webextension can connect more than once. For example, a Firefox profile that Browsh has
+// used before already has the webextension, so that connects first. Then we install our own
+// version of it, which replaces that connection with a new one.
+type extensionConnection struct {
+	ws       *websocket.Conn
+	messages chan string
+	closed   chan struct{}
+	close    sync.Once
+}
+
+// Make this the connection that messages are sent to, instead of any previous one
+func newExtensionConnection(ws *websocket.Conn) *extensionConnection {
+	connection := &extensionConnection{
+		ws:       ws,
+		messages: make(chan string),
+		closed:   make(chan struct{}),
 	}
-	stdinChannel <- message
+	if previous := currentConnection.Swap(connection); previous != nil {
+		previous.disconnect()
+	}
+	return connection
+}
+
+func (c *extensionConnection) disconnect() {
+	c.close.Do(func() {
+		close(c.closed)
+		c.ws.Close()
+	})
+}
+
+func sendMessageToWebExtension(message string) {
+	connection := currentConnection.Load()
+	if connection != nil {
+		select {
+		case connection.messages <- message:
+			return
+		case <-connection.closed:
+		}
+	}
+	slog.Info("Webextension not connected. Message not sent", "message", message)
 }
 
 // Listen to all messages coming from the webextension
 // TODO: It seems this *also* receives sent to the webextention!?
-func webSocketReader(ws *websocket.Conn) {
-	defer ws.Close()
+func (c *extensionConnection) read() {
+	defer c.disconnect()
 	for {
-		_, message, err := ws.ReadMessage()
-		handleWebextensionCommand(message)
+		_, message, err := c.ws.ReadMessage()
 		if err != nil {
-			if websocket.IsCloseError(err, websocket.CloseGoingAway) {
-				slog.Info("Socket reader detected that the browser closed the websocket")
-				triggerSocketWriterClose()
-				return
-			}
-			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway) {
-				slog.Error("Socket reader detected that the connection unexpectedly dissapeared")
-				triggerSocketWriterClose()
-				return
-			}
-			Shutdown(err)
+			// However this happens, it's not fatal. Either the webextension will connect again, or
+			// Firefox is gone and that's noticed separately.
+			slog.Info("The connection with the webextension is closed", "reason", err)
+			return
 		}
+		handleWebextensionCommand(message)
 	}
 }
 
@@ -113,30 +141,18 @@ func handleRawFrameTextCommands(parts []string) {
 	}
 }
 
-// When the socket reader attempts to read from a closed websocket it quickly and
-// simply closes its associated Go routine. However the socket writer won't
-// automatically notice until it actually needs to send something. So we force that
-// by sending this NOOP text.
-// TODO: There's a potential race condition because new connections share the same
-//
-//	Go channel. So we need to setup a new channel for every connection.
-func triggerSocketWriterClose() {
-	stdinChannel <- "BROWSH CLIENT FORCING CLOSE OF WEBSOCKET WRITER"
-}
-
-// Send a message to the webextension
-func webSocketWriter(ws *websocket.Conn) {
-	var message string
-	defer ws.Close()
+// Send messages to the webextension
+func (c *extensionConnection) write() {
+	defer c.disconnect()
 	for {
-		message = <-stdinChannel
-		slog.Info("TTY sending", "message", message)
-		if err := ws.WriteMessage(websocket.TextMessage, []byte(message)); err != nil {
-			if errors.Is(err, websocket.ErrCloseSent) {
-				slog.Info("Socket writer detected that the browser closed the websocket")
-			} else {
-				slog.Error("Socket writer detected unexpected closure of websocket", "error", err)
+		select {
+		case message := <-c.messages:
+			slog.Info("TTY sending", "message", message)
+			if err := c.ws.WriteMessage(websocket.TextMessage, []byte(message)); err != nil {
+				slog.Info("Couldn't send to the webextension", "error", err)
+				return
 			}
+		case <-c.closed:
 			return
 		}
 	}
@@ -149,8 +165,9 @@ func webSocketServer(w http.ResponseWriter, r *http.Request) {
 		Shutdown(err)
 	}
 	IsConnectedToWebExtension = true
-	go webSocketWriter(ws)
-	go webSocketReader(ws)
+	connection := newExtensionConnection(ws)
+	go connection.write()
+	go connection.read()
 	sendConfigToWebExtension()
 	setDefaultFirefoxPreferences()
 	if !viper.GetBool("http-server-mode") {

@@ -45,6 +45,10 @@ Or download and run the Docker image (~230MB) with:
 Most keys and mouse gestures should work as you'd expect on a desktop
 browser.
 
+On the Linux console (the one without a desktop, eg `/dev/tty3`) the mouse needs
+[GPM](https://github.com/telmich/gpm) to be running. Hold shift to select and paste
+text with GPM itself.
+
 For full documentation click [here](https://www.brow.sh/docs/introduction/).
 
 ## Development
