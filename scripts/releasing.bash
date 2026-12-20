@@ -68,7 +68,11 @@ function browsh_version() {
 
 function github_actions_output_version_status() {
 	local status="false"
-	if _is_new_version; then
+	_export_versions
+	if [ "$LATEST_TAGGED_VERSION" = "" ]; then
+		# Forks don't get the release tags, and have nothing to release anyway
+		echo "No release tags, so not releasing."
+	elif _is_new_version; then
 		status="true"
 	fi
 	if [ -n "${GITHUB_OUTPUT:-}" ]; then
