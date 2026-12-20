@@ -24,7 +24,7 @@ function interfacer_test_setup {
 
 function test_interfacer_units {
 	pushd $PROJECT_ROOT/interfacer
-	go test -v $(find src/browsh -name '*.go' | grep -v windows)
+	go test -v ./src/browsh/
 }
 
 function test_tty {
